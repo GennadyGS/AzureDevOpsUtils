@@ -7,6 +7,9 @@ pipeline name in the current project) and BuildNumber (display build number pref
 Prefixes are resolved to the full display build number of the most recently queued
 matching build. Missing matches fail before queuing the pipeline. Unspecified
 resources retain their pipeline defaults.
+.PARAMETER StagesToSkip
+Exact YAML stage IDs to skip when queuing a run. Other stages retain their normal
+conditions, approvals, and checks. Uses the Pipelines Runs API even without resource overrides.
 .EXAMPLE
 RunBuild.ps1 NGS.Dash.ClaimApi.AKS.DeployImage -PipelineResources @{ ClaimApiBuild = @{ DefinitionName = 'NGS.Dash.ClaimApi.AKS.BuildAndPublish'; BuildNumber = '2026.10.28-preview-releases.27' } }
 #>
@@ -17,7 +20,9 @@ param (
     $remoteName = "origin",
     [hashtable] $parameters = @{},
     [string[]]$preapprovedStages = @(),
-    [hashtable]$pipelineResources = @{}
+    [hashtable]$pipelineResources = @{},
+    [ValidatePattern('^[a-zA-Z_][a-zA-Z0-9_]*$')]
+    [string[]]$stagesToSkip = @()
 )
 
 foreach ($alias in $pipelineResources.Keys) {
@@ -82,8 +87,14 @@ foreach ($alias in $pipelineResources.Keys) {
 }
 
 $body = @{}
-if ($resourceVersions.Count) {
-    $body.resources = @{ pipelines = $resourceVersions }
+if ($resourceVersions.Count -or $stagesToSkip.Count) {
+    $body.resources = @{}
+    if ($resourceVersions.Count) {
+        $body.resources.pipelines = $resourceVersions
+    }
+    if ($stagesToSkip.Count) {
+        $body.stagesToSkip = @($stagesToSkip)
+    }
     if ($sourceBranch) {
         $refName = $sourceBranch -like 'refs/*' ? $sourceBranch : "refs/heads/$sourceBranch"
         $body.resources.repositories = @{ self = @{ refName = $refName } }
